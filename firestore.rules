@@ -1,0 +1,339 @@
+rules_version = '2';
+
+// Cricket Scorer: clubs share players, teams and matches.
+//
+//   users/{uid}                    { clubs: {clubId: name}, pending: {clubId: name} }  (own only)
+//   approved/{email}               { addedAt }  accounts allowed to create clubs
+//   invites/{code}                 { clubId, clubName }
+//   clubs/{clubId}/requests/{uid}  { name, email, inviteCode, at }  waiting for the owner
+//   clubs/{clubId}/scoreRequests/{uid}  { matchId, name, at }  asking to score a match
+//   clubs/{clubId}                 { name, ownerUid, inviteCode, createdAt }
+//   clubs/{clubId}/members/{uid}   { role, name, email, inviteCode? }
+//   clubs/{clubId}/presence/{uid}  { matchId, role, name, at }
+//   clubs/{clubId}/players/{id}    { name }
+//   clubs/{clubId}/teams/{id}      { name, playerIds }
+//   clubs/{clubId}/matches/{id}    { match, status, scorerUid, createdBy, version, createdAt, updatedAt }
+//
+// Roles: the owner (club.ownerUid) and scorers can change players, teams and
+// matches; viewers can only read. Anyone with a club's invite code can ask
+// to join; the owner approves them (as a viewer) and may promote them.
+// Only approved accounts (and the app admin) can create clubs, so a stranger
+// who signs in can do nothing at all.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function clubPath(clubId) {
+      return /databases/$(database)/documents/clubs/$(clubId);
+    }
+
+    function memberPath(clubId, uid) {
+      return /databases/$(database)/documents/clubs/$(clubId)/members/$(uid);
+    }
+
+    function isMember(clubId) {
+      return signedIn() && exists(memberPath(clubId, request.auth.uid));
+    }
+
+    function isOwner(clubId) {
+      return signedIn() && get(clubPath(clubId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isScorer(clubId) {
+      return isMember(clubId)
+        && get(memberPath(clubId, request.auth.uid)).data.role in ['owner', 'scorer'];
+    }
+
+    // The app's administrator, who approves who may create clubs.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'chnk.naveen@gmail.com';
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function canCreateClubs() {
+      return isAdmin()
+        || (signedIn() && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/approved/$(myEmail())));
+    }
+
+    function matchPath(clubId, matchId) {
+      return /databases/$(database)/documents/clubs/$(clubId)/matches/$(matchId);
+    }
+
+    function scoreRequestPath(clubId, uid) {
+      return /databases/$(database)/documents/clubs/$(clubId)/scoreRequests/$(uid);
+    }
+
+    // Scoring [matchId] right now.
+    function isMatchScorer(clubId, matchId) {
+      return signedIn() && exists(matchPath(clubId, matchId))
+        && get(matchPath(clubId, matchId)).data.scorerUid == request.auth.uid;
+    }
+
+    // [uid] has asked to score [matchId].
+    function askedFor(clubId, uid, matchId) {
+      return exists(scoreRequestPath(clubId, uid))
+        && get(scoreRequestPath(clubId, uid)).data.matchId == matchId;
+    }
+
+    // [scorerUid] hasn't had [matchId] open as its scorer for 90 seconds.
+    function scorerAway(clubId, scorerUid, matchId) {
+      let p = /databases/$(database)/documents/clubs/$(clubId)/presence/$(scorerUid);
+      return !exists(p)
+        || get(p).data.matchId != matchId
+        || get(p).data.role != 'scoring'
+        || get(p).data.at < request.time - duration.value(90, 's');
+    }
+
+    function validName(n) {
+      return n is string && n.size() > 0 && n.size() <= 60;
+    }
+
+    // A member's display name and email (either may be empty).
+    function validProfile(d) {
+      return d.get('name', '') is string && d.get('name', '').size() <= 100
+        && d.get('email', '') is string && d.get('email', '').size() <= 320;
+    }
+
+    // A match document as the app writes it; the match inside must be the
+    // one the document is for.
+    function validMatch(d, matchId) {
+      return d.keys().hasOnly(['match', 'status', 'scorerUid', 'createdBy', 'version', 'createdAt', 'updatedAt'])
+        && d.match is map
+        && d.match.id == matchId
+        && d.version is int
+        && d.status in ['live', 'done'];
+    }
+
+    match /users/{uid} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['clubs', 'pending'])
+        && request.resource.data.get('clubs', {}) is map
+        && request.resource.data.get('clubs', {}).size() <= 50
+        && request.resource.data.get('pending', {}) is map
+        && request.resource.data.get('pending', {}).size() <= 20;
+    }
+
+    // Accounts allowed to create clubs, by email (lower case). The admin
+    // manages the list; anyone may check their own entry.
+    match /approved/{email} {
+      allow get: if isAdmin() || (signedIn() && email == myEmail());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['addedAt'])
+        && email.size() <= 320;
+      allow delete: if isAdmin();
+      allow update: if false;
+    }
+
+    // Knowing a code is what lets you join, so codes can be read one at a
+    // time but never listed.
+    match /invites/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      // At club creation the club is written in the same batch.
+      allow create: if signedIn()
+        && getAfter(clubPath(request.resource.data.clubId)).data.ownerUid == request.auth.uid
+        && getAfter(clubPath(request.resource.data.clubId)).data.inviteCode == code;
+      allow delete: if isOwner(resource.data.clubId);
+      allow update: if false;
+    }
+
+    match /clubs/{clubId} {
+      allow read: if isMember(clubId);
+      allow create: if canCreateClubs()
+        && request.resource.data.ownerUid == request.auth.uid
+        && validName(request.resource.data.name);
+      // The owner renames the club, or hands it to an existing member — in
+      // the same batch that makes them owner and the old owner a scorer.
+      allow update: if isOwner(clubId)
+        && validName(request.resource.data.name)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'ownerUid', 'inviteCode'])
+        && (request.resource.data.ownerUid == resource.data.ownerUid
+          || (exists(memberPath(clubId, request.resource.data.ownerUid))
+            && getAfter(memberPath(clubId, request.resource.data.ownerUid)).data.role == 'owner'
+            && getAfter(memberPath(clubId, request.auth.uid)).data.role == 'scorer'));
+      // Only the owner deletes the club (after emptying it).
+      allow delete: if isOwner(clubId);
+
+      match /members/{uid} {
+        allow read: if isMember(clubId);
+        // You can check your own membership (e.g. whether a request was
+        // approved) before you can read the club.
+        allow get: if signedIn() && uid == request.auth.uid;
+
+        // The creator joins as owner; anyone else is added by the owner, as a
+        // viewer, from their join request.
+        allow create: if request.resource.data.keys().hasOnly(['role', 'name', 'email', 'inviteCode'])
+          && validProfile(request.resource.data)
+          && (
+            (signedIn() && uid == request.auth.uid
+              && request.resource.data.role == 'owner'
+              && getAfter(clubPath(clubId)).data.ownerUid == request.auth.uid)
+            || (isOwner(clubId) && uid != request.auth.uid
+              && request.resource.data.role == 'viewer'
+              && exists(/databases/$(database)/documents/clubs/$(clubId)/requests/$(uid)))
+          );
+
+        // The owner sets other members' roles (never to owner); members may
+        // update their own name and email but not their role.
+        allow update: if (
+            isOwner(clubId) && uid != request.auth.uid
+            && request.resource.data.role in ['scorer', 'viewer']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          ) || (
+            signedIn() && uid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email'])
+            && validProfile(request.resource.data)
+          ) || (
+            // Transfer, in the same batch as the club's ownerUid change:
+            // the new owner's role becomes owner...
+            isOwner(clubId) && uid != request.auth.uid
+            && getAfter(clubPath(clubId)).data.ownerUid == uid
+            && request.resource.data.role == 'owner'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          ) || (
+            // ...and the old owner becomes a scorer.
+            isOwner(clubId) && uid == request.auth.uid
+            && getAfter(clubPath(clubId)).data.ownerUid != uid
+            && request.resource.data.role == 'scorer'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          );
+
+        // Leave (not the owner), be removed by the owner, or — the owner's
+        // own membership — go with the club when it is deleted.
+        allow delete: if (signedIn() && uid == request.auth.uid && !isOwner(clubId))
+          || (isOwner(clubId) && uid != request.auth.uid)
+          || (isOwner(clubId) && uid == request.auth.uid
+            && !existsAfter(clubPath(clubId)));
+      }
+
+      // Asking to join: needs the current invite code. The owner sees the
+      // requests and approves (adds the member) or declines (deletes).
+      match /requests/{uid} {
+        allow get: if isOwner(clubId) || (signedIn() && uid == request.auth.uid);
+        allow list: if isOwner(clubId);
+        allow create, update: if signedIn() && uid == request.auth.uid
+          && !isMember(clubId)
+          && request.resource.data.keys().hasOnly(['name', 'email', 'inviteCode', 'at'])
+          && validProfile(request.resource.data)
+          && request.resource.data.at == request.time
+          && request.resource.data.inviteCode is string
+          && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.clubId == clubId;
+        allow delete: if isOwner(clubId) || (signedIn() && uid == request.auth.uid);
+      }
+
+      // Who has a match open (scoring or watching), kept fresh by a
+      // heartbeat. Members see everyone's; each writes only their own.
+      match /presence/{uid} {
+        allow read: if isMember(clubId);
+        // The time is the server's (never a made-up one that would never
+        // expire), and only scorers can say they are scoring.
+        allow create, update: if isMember(clubId) && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['matchId', 'role', 'name', 'at'])
+          && request.resource.data.matchId is string
+          && request.resource.data.matchId.size() <= 64
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.at == request.time
+          && (request.resource.data.role == 'viewing'
+            || (request.resource.data.role == 'scoring'
+              && (isScorer(clubId) || isMatchScorer(clubId, request.resource.data.matchId))));
+        // Your own; the owner clears everyone's when deleting the club.
+        allow delete: if (signedIn() && uid == request.auth.uid) || isOwner(clubId);
+      }
+
+      match /players/{playerId} {
+        allow read: if isMember(clubId);
+        allow create, update: if isScorer(clubId)
+          && request.resource.data.keys().hasOnly(['name'])
+          && validName(request.resource.data.name);
+        allow delete: if isScorer(clubId);
+      }
+
+      match /teams/{teamId} {
+        allow read: if isMember(clubId);
+        allow create, update: if isScorer(clubId)
+          && request.resource.data.keys().hasOnly(['name', 'playerIds'])
+          && validName(request.resource.data.name)
+          && request.resource.data.playerIds is list
+          && request.resource.data.playerIds.size() <= 12
+          && request.resource.data.playerIds.toSet().size() == request.resource.data.playerIds.size();
+        allow delete: if isScorer(clubId);
+      }
+
+      // A live match is written only by its scorer. Another scorer may take
+      // it over (change only scorerUid, to themselves), e.g. if the scorer's
+      // phone died; the old scorer's queued writes are then refused. A
+      // finished match is never rewritten.
+      // Asking to score a match someone else is scoring. The scorer hands
+      // over (or declines); see the match rules below.
+      match /scoreRequests/{uid} {
+        allow read: if isMember(clubId);
+        allow create, update: if isMember(clubId) && uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['matchId', 'name', 'at'])
+          && request.resource.data.matchId is string
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 60
+          && request.resource.data.at == request.time
+          && get(matchPath(clubId, request.resource.data.matchId)).data.status == 'live'
+          && get(matchPath(clubId, request.resource.data.matchId)).data.scorerUid != request.auth.uid;
+        allow delete: if (signedIn() && uid == request.auth.uid)
+          || isOwner(clubId)
+          || isMatchScorer(clubId, resource.data.matchId);
+      }
+
+      match /matches/{matchId} {
+        allow read: if isMember(clubId);
+        allow create: if isScorer(clubId)
+          && request.resource.data.scorerUid == request.auth.uid
+          && request.resource.data.createdBy == request.auth.uid
+          && validMatch(request.resource.data, matchId);
+        // One scorer at a time. The scorer (any member it was handed to)
+        // writes the match; scoring changes hands only by:
+        //  - hand-over: the scorer gives it to someone who asked;
+        //  - take back: whoever started it, or the club owner, any time;
+        //  - scorer away: someone who asked over a minute ago, when the
+        //    scorer hasn't had the match open for 90 seconds.
+        allow update: if isMember(clubId)
+          && resource.data.status == 'live'
+          && (
+            (resource.data.scorerUid == request.auth.uid
+              && request.resource.data.scorerUid == request.auth.uid
+              && validMatch(request.resource.data, matchId)
+              // Who started it never changes (older documents may gain it).
+              && (!('createdBy' in resource.data)
+                || request.resource.data.get('createdBy', '') == resource.data.createdBy)
+              // Exactly the next version: a stale write never lands.
+              && request.resource.data.version == resource.data.get('version', 0) + 1)
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scorerUid'])
+              && (
+                (resource.data.scorerUid == request.auth.uid
+                  && askedFor(clubId, request.resource.data.scorerUid, matchId))
+                || (request.resource.data.scorerUid == request.auth.uid
+                  && (resource.data.get('createdBy', '') == request.auth.uid
+                    || isOwner(clubId)
+                    || (askedFor(clubId, request.auth.uid, matchId)
+                      && get(scoreRequestPath(clubId, request.auth.uid)).data.at
+                        < request.time - duration.value(60, 's')
+                      && scorerAway(clubId, resource.data.scorerUid, matchId))))
+              ))
+          );
+        // The owner, or the scorer who started it. Taking a match over
+        // doesn't give the right to delete it.
+        allow delete: if isOwner(clubId)
+          || (isScorer(clubId)
+            && resource.data.get('createdBy', resource.data.scorerUid) == request.auth.uid);
+      }
+    }
+  }
+}

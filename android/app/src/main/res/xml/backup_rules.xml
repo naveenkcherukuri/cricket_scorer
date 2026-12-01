@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: back up the phone's own data (shared prefs), but
+     not the Firestore cache, which holds club members' names and emails. -->
+<full-backup-content>
+    <exclude domain="database" path="." />
+</full-backup-content>

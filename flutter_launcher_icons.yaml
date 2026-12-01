@@ -1,0 +1,9 @@
+# Regenerate with: dart run flutter_launcher_icons
+# Source art is drawn by tool/make_icon.py (original design).
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "assets/icon/icon_background.png"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  min_sdk_android: 21

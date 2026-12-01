@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Charcoal behind the icon while the app starts: dark, but lighter than the icon's black half so the whole icon shows. -->
+    <color name="splash_background">#2A2A2F</color>
+</resources>
