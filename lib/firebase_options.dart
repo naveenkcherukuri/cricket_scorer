@@ -57,12 +57,14 @@ class DefaultFirebaseOptions {
   // Firebase is skipped and the app runs offline.
   static const _apiKey = String.fromEnvironment('FIREBASE_API_KEY');
   static const _appId = String.fromEnvironment('FIREBASE_ANDROID_APP_ID');
-  static const _senderId =
-      String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID');
+  static const _senderId = String.fromEnvironment(
+    'FIREBASE_MESSAGING_SENDER_ID',
+  );
   static const _projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
   static const _databaseUrl = String.fromEnvironment('FIREBASE_DATABASE_URL');
-  static const _storageBucket =
-      String.fromEnvironment('FIREBASE_STORAGE_BUCKET');
+  static const _storageBucket = String.fromEnvironment(
+    'FIREBASE_STORAGE_BUCKET',
+  );
 
   static FirebaseOptions get android {
     if (_apiKey.isEmpty || _appId.isEmpty || _projectId.isEmpty) {

@@ -6,6 +6,7 @@ import '../services/app_state.dart';
 import '../services/records.dart';
 import '../theme.dart';
 import '../ui/kit.dart';
+import '../widgets/share_list_card.dart';
 import 'scorecard_screen.dart';
 
 class StatsScreen extends StatelessWidget {
@@ -16,7 +17,7 @@ class StatsScreen extends StatelessWidget {
     final state = context.watch<AppState>();
     final records = Records(state.history);
     return DefaultTabController(
-      length: 4,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Stats'),
@@ -28,6 +29,7 @@ class StatsScreen extends StatelessWidget {
               Tab(text: 'Bowling'),
               Tab(text: 'Records'),
               Tab(text: 'Teams'),
+              Tab(text: 'Player W/L'),
             ],
           ),
         ),
@@ -37,6 +39,7 @@ class StatsScreen extends StatelessWidget {
             _Leaderboard(players: state.players, batting: false),
             _RecordsTab(state: state, records: records),
             _TeamsTab(records: records),
+            _PlayerResultsTab(state: state, records: records),
           ],
         ),
       ),
@@ -116,6 +119,27 @@ final _bowlingSorts = [
   ),
 ];
 
+/// The numbers beside the ranked one on a player's leaderboard line.
+List<String> _details(PlayerStats s, bool batting, _Sort sort) => batting
+    ? [
+        '${s.matches} mat',
+        '${s.innings} inn',
+        if (sort.short != 'RUNS') '${s.runs} runs',
+        if (sort.short != 'HS') 'HS ${s.highest}',
+        if (sort.short != 'AVG')
+          'Avg ${s.battingAverage?.toStringAsFixed(1) ?? '-'}',
+        if (sort.short != 'SR')
+          'SR ${s.balls == 0 ? '-' : s.strikeRate.toStringAsFixed(0)}',
+      ]
+    : [
+        '${s.oversBowled} ov',
+        if (sort.short != 'WKTS') '${s.wickets} wkts',
+        if (sort.short != 'BEST') 'Best ${s.bestBowling}',
+        if (sort.short != 'ECON') 'Econ ${s.economy.toStringAsFixed(1)}',
+        if (sort.short != 'AVG')
+          'Avg ${s.bowlingAverage?.toStringAsFixed(1) ?? '-'}',
+      ];
+
 /// Batting or bowling: one card per player, ranked by the chosen stat.
 class _Leaderboard extends StatefulWidget {
   final List<Player> players;
@@ -156,17 +180,45 @@ class _LeaderboardState extends State<_Leaderboard> {
     return ListView(
       padding: _listPadding(context),
       children: [
-        // All four always visible (wrapping on narrow phones).
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final (i, s) in sorts.indexed)
-              ChoiceChip(
-                key: ValueKey('sort-${s.label}'),
-                label: Text(s.label),
-                selected: i == _sort,
-                onSelected: (_) => setState(() => _sort = i),
+            // All four always visible (wrapping on narrow phones).
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final (i, s) in sorts.indexed)
+                    ChoiceChip(
+                      key: ValueKey('sort-${s.label}'),
+                      label: Text(s.label),
+                      selected: i == _sort,
+                      onSelected: (_) => setState(() => _sort = i),
+                    ),
+                ],
+              ),
+            ),
+            if (ranked.isNotEmpty)
+              _ShareButton(
+                onPressed: () => showShareListSheet(
+                  context,
+                  title:
+                      '${widget.batting ? 'Batting' : 'Bowling'} · '
+                      '${sort.label}',
+                  rows: [
+                    for (final p in ranked)
+                      ShareRow(
+                        p.name,
+                        sort.shown(p.stats),
+                        detail: _details(
+                          p.stats,
+                          widget.batting,
+                          sort,
+                        ).join(' · '),
+                      ),
+                  ],
+                ),
               ),
           ],
         ),
@@ -251,25 +303,7 @@ class _PlayerCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final medal = rank <= 3 ? _medals[rank - 1] : null;
-    final details = batting
-        ? [
-            '${s.matches} mat',
-            '${s.innings} inn',
-            if (sort.short != 'RUNS') '${s.runs} runs',
-            if (sort.short != 'HS') 'HS ${s.highest}',
-            if (sort.short != 'AVG')
-              'Avg ${s.battingAverage?.toStringAsFixed(1) ?? '-'}',
-            if (sort.short != 'SR')
-              'SR ${s.balls == 0 ? '-' : s.strikeRate.toStringAsFixed(0)}',
-          ]
-        : [
-            '${s.oversBowled} ov',
-            if (sort.short != 'WKTS') '${s.wickets} wkts',
-            if (sort.short != 'BEST') 'Best ${s.bestBowling}',
-            if (sort.short != 'ECON') 'Econ ${s.economy.toStringAsFixed(1)}',
-            if (sort.short != 'AVG')
-              'Avg ${s.bowlingAverage?.toStringAsFixed(1) ?? '-'}',
-          ];
+    final details = _details(s, batting, sort);
     return Card(
       key: ValueKey('player-card-${player.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -441,7 +475,27 @@ class _BoardState extends State<_Board> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(widget.title, style: text.titleMedium),
+            Row(
+              children: [
+                Expanded(child: Text(widget.title, style: text.titleMedium)),
+                if (entries.isNotEmpty)
+                  _ShareButton(
+                    onPressed: () => showShareListSheet(
+                      context,
+                      title: widget.title,
+                      note: widget.note,
+                      rows: [
+                        for (final e in entries)
+                          ShareRow(
+                            widget.state.playerName(e.playerId),
+                            e.value,
+                            detail: e.detail,
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
             if (widget.note != null)
               Text(
                 widget.note!,
@@ -568,6 +622,27 @@ class _TeamsTab extends StatelessWidget {
     return ListView(
       padding: _listPadding(context),
       children: [
+        Align(
+          alignment: Alignment.centerRight,
+          child: _ShareButton(
+            label: 'Share',
+            onPressed: () => showShareListSheet(
+              context,
+              title: 'Team results',
+              note: 'Two-innings matches only.',
+              rows: [
+                for (final t in teams)
+                  ShareRow(
+                    t.name,
+                    '${t.winPercent.toStringAsFixed(0)}%',
+                    detail:
+                        '${t.played} played · ${t.won} W · '
+                        '${t.lost} L · ${t.tied} T',
+                  ),
+              ],
+            ),
+          ),
+        ),
         for (final (i, t) in teams.indexed)
           Entrance(
             index: i,
@@ -647,6 +722,246 @@ class _TeamsTab extends StatelessWidget {
           padding: const EdgeInsets.all(8),
           child: Text(
             'Two-innings matches only. Teams are grouped by name, so quick sides with the same name count together. A tie decided by a super over counts as a win/loss.',
+            style: text.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Share icon (or labelled button) for a stats board.
+class _ShareButton extends StatelessWidget {
+  final VoidCallback onPressed;
+  final String? label;
+  const _ShareButton({required this.onPressed, this.label});
+
+  @override
+  Widget build(BuildContext context) => label == null
+      ? IconButton(
+          tooltip: 'Share',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.share, size: 20),
+          onPressed: onPressed,
+        )
+      : TextButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.share, size: 18),
+          label: Text(label!),
+        );
+}
+
+// ----------------------------------------------------------- player results
+
+/// How the player results table is ranked.
+enum _ResultSort {
+  wins('Most wins', 'WON'),
+  losses('Most losses', 'LOST'),
+  winPercent('Win %', 'WIN %'),
+  played('Played', 'PLAYED');
+
+  final String label, short;
+  const _ResultSort(this.label, this.short);
+
+  String shown(PlayerResult r) => switch (this) {
+    wins => '${r.won}',
+    losses => '${r.lost}',
+    winPercent => '${r.winPercent.toStringAsFixed(0)}%',
+    played => '${r.played}',
+  };
+
+  int compare(PlayerResult a, PlayerResult b) {
+    int by(num Function(PlayerResult) f) => f(b).compareTo(f(a));
+    var c = switch (this) {
+      wins => by((r) => r.won),
+      losses => by((r) => r.lost),
+      winPercent => by((r) => r.winPercent),
+      played => by((r) => r.played),
+    };
+    // Then more matches (a 100% from one game ranks below one from ten),
+    // then name.
+    if (c == 0) c = by((r) => r.played);
+    return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  }
+}
+
+/// Players by the results of the matches they played in: most wins, most
+/// losses, win rate or matches played.
+class _PlayerResultsTab extends StatefulWidget {
+  final AppState state;
+  final Records records;
+  const _PlayerResultsTab({required this.state, required this.records});
+
+  @override
+  State<_PlayerResultsTab> createState() => _PlayerResultsTabState();
+}
+
+class _PlayerResultsTabState extends State<_PlayerResultsTab> {
+  /// Only players with at least this many results when [_minOnly].
+  static const minMatches = 10;
+
+  var _sort = _ResultSort.wins;
+  var _minOnly = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final all = widget.records.playerResults();
+    final results =
+        (_minOnly ? all.where((r) => r.played >= minMatches).toList() : all)
+          ..sort(_sort.compare);
+    final hidden = all.length - results.length;
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    if (all.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'Player results appear once two-innings matches are saved.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+    String detail(PlayerResult r) =>
+        '${r.played} played · ${r.won} W · ${r.lost} L'
+        '${r.tied > 0 ? ' · ${r.tied} T' : ''}'
+        '${_sort == _ResultSort.winPercent ? '' : ' · ${r.winPercent.toStringAsFixed(0)}% won'}';
+    return ListView(
+      padding: _listPadding(context),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final s in _ResultSort.values)
+                    ChoiceChip(
+                      key: ValueKey('result-sort-${s.name}'),
+                      label: Text(s.label),
+                      selected: s == _sort,
+                      onSelected: (_) => setState(() => _sort = s),
+                    ),
+                  FilterChip(
+                    key: const ValueKey('result-min'),
+                    label: const Text('Min $minMatches matches'),
+                    selected: _minOnly,
+                    onSelected: (v) => setState(() => _minOnly = v),
+                  ),
+                ],
+              ),
+            ),
+            if (results.isNotEmpty)
+              _ShareButton(
+                onPressed: () => showShareListSheet(
+                  context,
+                  title: 'Player results · ${_sort.label}',
+                  note: _minOnly
+                      ? 'Two-innings matches only · minimum $minMatches matches.'
+                      : 'Two-innings matches only.',
+                  rows: [
+                    for (final r in results)
+                      ShareRow(r.name, _sort.shown(r), detail: detail(r)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (results.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              'Nobody has played $minMatches two-innings matches yet. '
+              'Turn off "Min $minMatches matches" to see everyone.',
+              textAlign: TextAlign.center,
+              style: text.bodyMedium,
+            ),
+          ),
+        if (hidden > 0 && results.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '$hidden player${hidden == 1 ? '' : 's'} with fewer than '
+              '$minMatches matches hidden.',
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        for (final (i, r) in results.indexed)
+          Entrance(
+            index: i,
+            child: Card(
+              key: ValueKey('result-${r.playerId}'),
+              margin: const EdgeInsets.only(bottom: 8),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  final p = widget.state.playerById(r.playerId);
+                  if (p != null) _openPlayer(context, p);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 28,
+                        child: Text(
+                          '${i + 1}',
+                          style: text.labelLarge?.copyWith(
+                            color: i == 0
+                                ? Palette.gold
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      PlayerBadge(r.name, size: 36, highlight: i == 0),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              r.name,
+                              style: text.titleMedium,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              detail(r),
+                              style: text.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            _sort.shown(r),
+                            style: text.headlineSmall?.copyWith(
+                              color: i == 0 ? Palette.gold : null,
+                            ),
+                          ),
+                          Text(_sort.short, style: text.labelSmall),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(
+            'Two-innings matches only, as for teams. A match where a player '
+            'played for both sides counts for neither.',
             style: text.bodySmall,
           ),
         ),

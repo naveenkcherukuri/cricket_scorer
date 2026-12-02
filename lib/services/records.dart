@@ -58,6 +58,17 @@ class TeamRecord {
   double get winPercent => played == 0 ? 0 : won * 100 / played;
 }
 
+/// One player's results in two-innings matches, the same matches
+/// [Records.teamRecords] counts. A match where they played for both sides
+/// counts for neither.
+class PlayerResult {
+  final String playerId;
+  String name;
+  int played = 0, won = 0, lost = 0, tied = 0;
+  PlayerResult(this.playerId, this.name);
+  double get winPercent => played == 0 ? 0 : won * 100 / played;
+}
+
 /// Records derived from saved matches. Player ids are this phone's ids
 /// (history is adopted on import), so lines group by id; teams group by
 /// name, since quick sides get a fresh id every match.
@@ -277,6 +288,37 @@ class Records {
       ascending: true,
       detail: (id) => '${balls[id]! ~/ 6}.${balls[id]! % 6} ov',
     );
+  }
+
+  /// Wins, losses and ties per player, most wins first (then fewest
+  /// losses, then name).
+  List<PlayerResult> playerResults() {
+    final byId = <String, PlayerResult>{};
+    final counted = <String>{};
+    for (final l in lines) {
+      final o = l.outcome;
+      if (o == null) continue;
+      // One result per player per match.
+      if (!counted.add('${l.playerId}|${l.match.id}')) continue;
+      final r = byId.putIfAbsent(l.playerId, () => PlayerResult(l.playerId, ''))
+        // Lines run oldest first: the newest name wins.
+        ..name = l.match.playerName(l.playerId)
+        ..played += 1;
+      switch (o) {
+        case 'won':
+          r.won++;
+        case 'lost':
+          r.lost++;
+        default:
+          r.tied++;
+      }
+    }
+    return byId.values.toList()..sort((a, b) {
+      var c = b.won.compareTo(a.won);
+      if (c != 0) return c;
+      c = a.lost.compareTo(b.lost);
+      return c != 0 ? c : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
   }
 
   /// Win/loss/tie by team name, two-innings matches only (the other formats

@@ -548,6 +548,18 @@ class AppState extends ChangeNotifier {
   /// the current match is always the one this user is scoring).
   bool get canScoreCurrent => !readOnly || (inCloud && currentMatch != null);
 
+  /// How long a match must have been going before it can be discarded
+  /// from the home screen.
+  static const discardAfter = Duration(hours: 1);
+
+  /// Whether [m] is an unfinished match started at least [discardAfter]
+  /// ago that this user may throw away (see [canDeleteMatch]).
+  bool canDiscardStale(CricketMatch m, {DateTime? now}) =>
+      !m.isComplete &&
+      canDeleteMatch(m) &&
+      (now ?? DateTime.now()).difference(m.createdAt) >= discardAfter;
+
+  /// Drops the current match without saving it or recording any stats.
   void abandonMatch() {
     currentMatch = null;
     commit();

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/match.dart';
 import '../services/app_state.dart';
+import '../services/awards.dart';
 import '../services/match_stats.dart';
 import '../theme.dart';
 import '../ui/kit.dart';
@@ -184,6 +185,35 @@ class _SummaryTab extends StatelessWidget {
               ),
             ),
           ),
+        if (m.isComplete)
+          if (playerOfTheMatch(m) case final potm?)
+            Card(
+              child: ListTile(
+                leading: PlayerBadge(potm.name, size: 40, highlight: true),
+                title: Text(
+                  'PLAYER OF THE MATCH',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: Palette.goldDeep,
+                    letterSpacing: 1,
+                  ),
+                ),
+                subtitle: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: '${potm.name}\n',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      TextSpan(text: potm.summary),
+                    ],
+                  ),
+                ),
+                trailing: Text(
+                  '${potm.pointsText} pts',
+                  style: theme.textTheme.labelMedium,
+                ),
+              ),
+            ),
         for (final inn in m.innings) _InningsScoreTile(match: m, innings: inn),
         for (final inn in m.mainInnings.where((i) => i.balls.isNotEmpty))
           _TopPerformers(match: m, innings: inn),

@@ -20,6 +20,84 @@ Future<void> showShareScorecardSheet(BuildContext context, CricketMatch m) =>
       builder: (_) => _ShareSheet(match: m),
     );
 
+/// Captures the [RepaintBoundary] under [key] as a PNG and opens the share
+/// sheet with it. Cards are 360 logical pixels wide; × 3 gives a crisp
+/// 1080 px image. Failures show a snackbar.
+Future<void> shareCardImage(
+  BuildContext context,
+  GlobalKey key, {
+  required String name,
+  required String subject,
+  required String text,
+}) async {
+  try {
+    final boundary =
+        key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final image = await boundary.toImage(pixelRatio: 3);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [
+          XFile.fromData(
+            bytes!.buffer.asUint8List(),
+            name: name,
+            mimeType: 'image/png',
+          ),
+        ],
+        fileNameOverrides: [name],
+        subject: subject,
+        text: text,
+      ),
+    );
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Could not share: $e')));
+    }
+  }
+}
+
+/// The "SCORED WITH CRICKET SCORER" line at the foot of a share card.
+class CardFooter extends StatelessWidget {
+  const CardFooter({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final muted = Colors.white.withValues(alpha: .7);
+    return Row(
+      children: [
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              children: [
+                Text(
+                  'SCORED WITH ',
+                  style: text.labelMedium?.copyWith(color: muted),
+                ),
+                Text(
+                  'CRICKET SCORER',
+                  style: text.titleSmall?.copyWith(
+                    fontFamily: kDisplayFont,
+                    fontSize: 16,
+                    letterSpacing: 1.2,
+                    color: Palette.gold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        const SlashMark(height: 12),
+      ],
+    );
+  }
+}
+
 class _ShareSheet extends StatefulWidget {
   final CricketMatch match;
   const _ShareSheet({required this.match});
@@ -37,36 +115,14 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   Future<void> _shareImage() async {
     setState(() => _busy = true);
-    try {
-      final boundary =
-          _card.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      // 360 logical pixels wide × 3 = a crisp 1080 px image.
-      final image = await boundary.toImage(pixelRatio: 3);
-      final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      final name = 'scorecard_${widget.match.id}.png';
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [
-            XFile.fromData(
-              bytes!.buffer.asUint8List(),
-              name: name,
-              mimeType: 'image/png',
-            ),
-          ],
-          fileNameOverrides: [name],
-          subject: _subject,
-          text: liveStatus(widget.match) ?? _subject,
-        ),
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Could not share: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    await shareCardImage(
+      context,
+      _card,
+      name: 'scorecard_${widget.match.id}.png',
+      subject: _subject,
+      text: liveStatus(widget.match) ?? _subject,
+    );
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _shareText() => SharePlus.instance.share(
@@ -207,37 +263,7 @@ class ScorecardCard extends StatelessWidget {
                     for (final note in [?m.tossText, ?m.commonPlayerText])
                       Text(note, style: text.bodySmall?.copyWith(color: muted)),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              children: [
-                                Text(
-                                  'SCORED WITH ',
-                                  style: text.labelMedium?.copyWith(
-                                    color: muted,
-                                  ),
-                                ),
-                                Text(
-                                  'CRICKET SCORER',
-                                  style: text.titleSmall?.copyWith(
-                                    fontFamily: kDisplayFont,
-                                    fontSize: 16,
-                                    letterSpacing: 1.2,
-                                    color: Palette.gold,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        const SlashMark(height: 12),
-                      ],
-                    ),
+                    const CardFooter(),
                   ],
                 ),
               ),

@@ -358,6 +358,13 @@ class _LiveMatchCard extends StatelessWidget {
                       ),
                       child: const Text('Scorecard'),
                     ),
+                    if (context.read<AppState>().canDiscardStale(match))
+                      TextButton.icon(
+                        style: TextButton.styleFrom(foregroundColor: muted),
+                        onPressed: () => _discard(context),
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        label: const Text('Discard'),
+                      ),
                   ],
                 ),
               ],
@@ -366,6 +373,48 @@ class _LiveMatchCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// "1h 20m" or "3 days".
+  static String _ago(Duration d) {
+    if (d.inDays >= 1) return '${d.inDays} day${d.inDays == 1 ? '' : 's'}';
+    final m = d.inMinutes % 60;
+    return '${d.inHours}h${m == 0 ? '' : ' ${m}m'}';
+  }
+
+  Future<void> _discard(BuildContext context) async {
+    final state = context.read<AppState>();
+    final ago = _ago(DateTime.now().difference(match.createdAt));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this match?'),
+        content: Text(
+          '${match.teamName(match.teamAId)} vs '
+          '${match.teamName(match.teamBId)} started $ago ago and is not '
+          'finished. It will not be saved to history and no stats will be '
+          'recorded. This can\'t be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep it'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    // Still the same match: it may have been finished or replaced meanwhile.
+    if (ok == true && state.currentMatch?.id == match.id) {
+      state.abandonMatch();
+    }
   }
 }
 

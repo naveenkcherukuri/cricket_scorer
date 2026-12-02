@@ -1,4 +1,5 @@
 import '../models/match.dart';
+import 'awards.dart';
 import 'match_stats.dart';
 
 const _months = [
@@ -26,6 +27,11 @@ String scorecardText(CricketMatch m) {
       '${d.day} ${_months[d.month - 1]} ${d.year}',
     )
     ..writeln(liveStatus(m) ?? 'Match not started');
+  if (m.isComplete) {
+    if (playerOfTheMatch(m) case final p?) {
+      out.writeln('⭐ Player of the match: ${p.name} (${p.summary})');
+    }
+  }
   if (m.tossText != null) out.writeln(m.tossText);
   if (m.commonPlayerText != null) out.writeln(m.commonPlayerText);
 
