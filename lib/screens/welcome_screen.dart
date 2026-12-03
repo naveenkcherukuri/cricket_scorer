@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../ui/kit.dart';
 import 'club_screen.dart';
 import 'home_screen.dart';
+import 'whats_new_sheet.dart';
 
 /// First screen: the welcome on first launch (sign in with Google or use
 /// offline), afterwards straight to home.
@@ -48,7 +49,7 @@ class _StartGateState extends State<StartGate> {
     // Without Firebase there is nothing to choose; signed-in users have
     // chosen already.
     if (!cloud.enabled || cloud.signedIn || _onboarded == true) {
-      return const HomeScreen();
+      return const WhatsNewGate(child: HomeScreen());
     }
     if (_onboarded == null) return const Scaffold(body: SizedBox.expand());
     return WelcomeScreen(

@@ -9,6 +9,7 @@ import '../services/scoring_prefs.dart';
 import '../theme.dart';
 import '../ui/feedback.dart';
 import '../ui/kit.dart';
+import 'whats_new_sheet.dart';
 
 /// Appearance (dark "night match" / light "day match" / follow the phone)
 /// and the about box.
@@ -169,6 +170,14 @@ class _SettingsSheet extends StatelessWidget {
             child: Column(
               children: [
                 const _VersionTile(),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.new_releases_outlined),
+                  title: const Text("What's new"),
+                  subtitle: const Text('Changes in each version'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => showWhatsNewSheet(context),
+                ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.info_outline),

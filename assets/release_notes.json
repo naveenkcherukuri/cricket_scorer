@@ -1,0 +1,25 @@
+[
+  {
+    "version": "1.3.1",
+    "date": "2026-12-03",
+    "items": [
+      "Share as PDF: scorecards, match days, stats boards and player profiles now share as a detailed PDF with charts, alongside the image",
+      "Share a player's profile from their stats page",
+      "Share overall stats from the Stats screen: an image of the leaders, or a full PDF report",
+      "What's new: see what changed after each update, and any time from Settings"
+    ]
+  },
+  {
+    "version": "1.3.0",
+    "date": "2026-12-02",
+    "items": [
+      "Player of the match on every finished match, worked out from batting, bowling and fielding impact points",
+      "Match history grouped by day, with each day's totals and player of the day",
+      "Share a match day as an image",
+      "Match history pages by day: Newer and Older at the bottom",
+      "New Player W/L tab in Stats: most wins, most losses and win %, for players with 10+ matches",
+      "Share any stats board as an image",
+      "Discard a match that's been unfinished for over an hour, from the home screen"
+    ]
+  }
+]

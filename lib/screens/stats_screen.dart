@@ -6,6 +6,8 @@ import '../services/app_state.dart';
 import '../services/records.dart';
 import '../theme.dart';
 import '../ui/kit.dart';
+import '../widgets/overall_card.dart';
+import '../widgets/player_card.dart';
 import '../widgets/share_list_card.dart';
 import 'scorecard_screen.dart';
 
@@ -21,6 +23,17 @@ class StatsScreen extends StatelessWidget {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Stats'),
+          actions: [
+            if (state.history.isNotEmpty)
+              IconButton(
+                tooltip: 'Share overall stats',
+                icon: const Icon(Icons.share),
+                onPressed: () => showShareOverallSheet(
+                  context,
+                  OverallStats(state.players, state.history, state.playerName),
+                ),
+              ),
+          ],
           bottom: const TabBar(
             isScrollable: true,
             tabAlignment: TabAlignment.start,
@@ -988,7 +1001,17 @@ class PlayerDetailScreen extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     const white = Colors.white;
     return Scaffold(
-      appBar: AppBar(title: Text(player.name)),
+      appBar: AppBar(
+        title: Text(player.name),
+        actions: [
+          IconButton(
+            tooltip: 'Share player',
+            icon: const Icon(Icons.share),
+            onPressed: () =>
+                showSharePlayerSheet(context, player, state.history),
+          ),
+        ],
+      ),
       body: ListView(
         padding: _listPadding(context),
         children: [

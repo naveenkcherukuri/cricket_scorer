@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,19 +7,25 @@ import 'package:share_plus/share_plus.dart';
 
 import '../models/match.dart';
 import '../services/match_stats.dart';
-import '../services/scorecard_text.dart';
+import '../services/pdf_export.dart';
 import '../theme.dart';
 import '../ui/arena.dart';
 import '../ui/kit.dart';
 
-/// Preview of the scorecard image with "Share image" and "Share as text".
-Future<void> showShareScorecardSheet(BuildContext context, CricketMatch m) =>
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => _ShareSheet(match: m),
-    );
+/// Preview of the scorecard image with "Share image" and "Share as PDF"
+/// (the full scorecard with charts).
+Future<void> showShareScorecardSheet(BuildContext context, CricketMatch m) {
+  final subject = '${m.teamName(m.teamAId)} vs ${m.teamName(m.teamBId)}';
+  return showShareCardSheet(
+    context,
+    heading: 'Share scorecard',
+    card: ScorecardCard(match: m),
+    fileName: 'scorecard_${m.id}',
+    subject: subject,
+    caption: liveStatus(m) ?? subject,
+    pdf: () => scorecardPdf(m),
+  );
+}
 
 /// Captures the [RepaintBoundary] under [key] as a PNG and opens the share
 /// sheet with it. Cards are 360 logical pixels wide; × 3 gives a crisp
@@ -58,6 +65,143 @@ Future<void> shareCardImage(
   }
 }
 
+/// Preview of a share card ([card], drawn 360 logical pixels wide) with
+/// "Share image" (the card as a PNG) and "Share as PDF" (a fuller report
+/// from [pdf]). [fileName] has no extension.
+Future<void> showShareCardSheet(
+  BuildContext context, {
+  required String heading,
+  required Widget card,
+  required String fileName,
+  required String subject,
+  required Future<Uint8List> Function() pdf,
+  String? caption,
+}) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (_) => _ShareCardSheet(
+    heading: heading,
+    card: card,
+    fileName: fileName,
+    subject: subject,
+    caption: caption ?? subject,
+    pdf: pdf,
+  ),
+);
+
+class _ShareCardSheet extends StatefulWidget {
+  final String heading, fileName, subject, caption;
+  final Widget card;
+  final Future<Uint8List> Function() pdf;
+  const _ShareCardSheet({
+    required this.heading,
+    required this.card,
+    required this.fileName,
+    required this.subject,
+    required this.caption,
+    required this.pdf,
+  });
+
+  @override
+  State<_ShareCardSheet> createState() => _ShareCardSheetState();
+}
+
+class _ShareCardSheetState extends State<_ShareCardSheet> {
+  final _card = GlobalKey();
+
+  /// 'image' or 'pdf' while that share is being prepared.
+  String? _busy;
+
+  Future<void> _shareImage() async {
+    setState(() => _busy = 'image');
+    await shareCardImage(
+      context,
+      _card,
+      name: '${widget.fileName}.png',
+      subject: widget.subject,
+      text: widget.caption,
+    );
+    if (mounted) setState(() => _busy = null);
+  }
+
+  Future<void> _sharePdf() async {
+    setState(() => _busy = 'pdf');
+    try {
+      final bytes = await widget.pdf();
+      final name = '${widget.fileName}.pdf';
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(bytes, name: name, mimeType: 'application/pdf'),
+          ],
+          fileNameOverrides: [name],
+          subject: widget.subject,
+          text: widget.caption,
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not make the PDF: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Widget _spinner() => const SizedBox(
+    width: 18,
+    height: 18,
+    child: CircularProgressIndicator(strokeWidth: 2),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    final maxH = MediaQuery.sizeOf(context).height * 0.6;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionHeader(
+            widget.heading,
+            padding: const EdgeInsets.only(bottom: 12),
+          ),
+          // The whole card, scaled to fit; captured at full size.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: FittedBox(
+              child: RepaintBoundary(key: _card, child: widget.card),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+            onPressed: _busy != null ? null : _shareImage,
+            icon: _busy == 'image'
+                ? _spinner()
+                : const Icon(Icons.image_outlined),
+            label: const Text('Share image'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: _busy != null ? null : _sharePdf,
+            icon: _busy == 'pdf'
+                ? _spinner()
+                : const Icon(Icons.picture_as_pdf_outlined),
+            label: const Text('Share as PDF'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The "SCORED WITH CRICKET SCORER" line at the foot of a share card.
 class CardFooter extends StatelessWidget {
   const CardFooter({super.key});
@@ -94,86 +238,6 @@ class CardFooter extends StatelessWidget {
         const SizedBox(width: 8),
         const SlashMark(height: 12),
       ],
-    );
-  }
-}
-
-class _ShareSheet extends StatefulWidget {
-  final CricketMatch match;
-  const _ShareSheet({required this.match});
-
-  @override
-  State<_ShareSheet> createState() => _ShareSheetState();
-}
-
-class _ShareSheetState extends State<_ShareSheet> {
-  final _card = GlobalKey();
-  bool _busy = false;
-
-  String get _subject =>
-      '${widget.match.teamName(widget.match.teamAId)} vs ${widget.match.teamName(widget.match.teamBId)}';
-
-  Future<void> _shareImage() async {
-    setState(() => _busy = true);
-    await shareCardImage(
-      context,
-      _card,
-      name: 'scorecard_${widget.match.id}.png',
-      subject: _subject,
-      text: liveStatus(widget.match) ?? _subject,
-    );
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _shareText() => SharePlus.instance.share(
-    ShareParams(text: scorecardText(widget.match), subject: _subject),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final maxH = MediaQuery.sizeOf(context).height * 0.6;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionHeader(
-            'Share scorecard',
-            padding: EdgeInsets.only(bottom: 12),
-          ),
-          // The whole card, scaled to fit; captured at full size.
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxH),
-            child: FittedBox(
-              child: RepaintBoundary(
-                key: _card,
-                child: ScorecardCard(match: widget.match),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-            onPressed: _busy ? null : _shareImage,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.image_outlined),
-            label: const Text('Share image'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _shareText,
-            icon: const Icon(Icons.notes),
-            label: const Text('Share as text'),
-          ),
-        ],
-      ),
     );
   }
 }

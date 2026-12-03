@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 
+import '../services/pdf_export.dart';
 import '../theme.dart';
 import '../ui/arena.dart';
 import '../ui/kit.dart';
@@ -15,139 +15,32 @@ class ShareRow {
 }
 
 /// Preview of a ranking (a leaderboard, record or results table) as an
-/// image, with "Share image" and "Share as text".
+/// image, with "Share image" and "Share as PDF" (every row, with a chart).
 Future<void> showShareListSheet(
   BuildContext context, {
   required String title,
   String? subtitle,
   String? note,
   required List<ShareRow> rows,
-}) => showModalBottomSheet<void>(
-  context: context,
-  useSafeArea: true,
-  isScrollControlled: true,
-  builder: (_) =>
-      _ShareListSheet(title: title, subtitle: subtitle, note: note, rows: rows),
-);
-
-/// The ranking as plain text for a chat message.
-String shareListText(
-  String title,
-  List<ShareRow> rows, {
-  String? subtitle,
-  String? note,
 }) {
-  final out = StringBuffer()..writeln('🏏 $title');
-  if (subtitle != null) out.writeln(subtitle);
-  out.writeln();
-  for (final (i, r) in rows.take(ShareListCard.maxRows).indexed) {
-    out.writeln(
-      '${i + 1}. ${r.name} — ${r.value}'
-      '${r.detail == null || r.detail!.isEmpty ? '' : ' (${r.detail})'}',
-    );
-  }
-  if (note != null) out.writeln('\n$note');
-  return out.toString().trimRight();
-}
-
-class _ShareListSheet extends StatefulWidget {
-  final String title;
-  final String? subtitle, note;
-  final List<ShareRow> rows;
-  const _ShareListSheet({
-    required this.title,
-    required this.rows,
-    this.subtitle,
-    this.note,
-  });
-
-  @override
-  State<_ShareListSheet> createState() => _ShareListSheetState();
-}
-
-class _ShareListSheetState extends State<_ShareListSheet> {
-  final _card = GlobalKey();
-  bool _busy = false;
-
-  Future<void> _shareImage() async {
-    setState(() => _busy = true);
-    final slug = widget.title
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_|_$'), '');
-    await shareCardImage(
-      context,
-      _card,
-      name: 'stats_$slug.png',
-      subject: widget.title,
-      text: widget.title,
-    );
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _shareText() => SharePlus.instance.share(
-    ShareParams(
-      text: shareListText(
-        widget.title,
-        widget.rows,
-        subtitle: widget.subtitle,
-        note: widget.note,
-      ),
-      subject: widget.title,
+  final slug = title
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
+      .replaceAll(RegExp(r'^_|_$'), '');
+  return showShareCardSheet(
+    context,
+    heading: 'Share stats',
+    card: ShareListCard(
+      title: title,
+      subtitle: subtitle,
+      note: note,
+      rows: rows,
     ),
+    fileName: 'stats_$slug',
+    subject: title,
+    pdf: () =>
+        listPdf(title: title, subtitle: subtitle, note: note, rows: rows),
   );
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final maxH = MediaQuery.sizeOf(context).height * 0.6;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionHeader(
-            'Share stats',
-            padding: EdgeInsets.only(bottom: 12),
-          ),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxH),
-            child: FittedBox(
-              child: RepaintBoundary(
-                key: _card,
-                child: ShareListCard(
-                  title: widget.title,
-                  subtitle: widget.subtitle,
-                  note: widget.note,
-                  rows: widget.rows,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-            onPressed: _busy ? null : _shareImage,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.image_outlined),
-            label: const Text('Share image'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _shareText,
-            icon: const Icon(Icons.notes),
-            label: const Text('Share as text'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// A ranking as a red/black/gold card, 360 logical pixels wide: the leader

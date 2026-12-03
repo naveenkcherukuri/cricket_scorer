@@ -1,11 +1,19 @@
 import 'package:cricket_scorer/models/match.dart';
+import 'package:cricket_scorer/models/player.dart';
 import 'package:cricket_scorer/screens/history_screen.dart';
 import 'package:cricket_scorer/screens/stats_screen.dart';
 import 'package:cricket_scorer/services/awards.dart';
 import 'package:cricket_scorer/services/records.dart';
+import 'package:cricket_scorer/services/pdf_export.dart';
 import 'package:cricket_scorer/services/scorecard_text.dart';
 import 'package:cricket_scorer/widgets/day_card.dart';
+import 'package:cricket_scorer/widgets/overall_card.dart';
+import 'package:cricket_scorer/widgets/player_card.dart';
 import 'package:cricket_scorer/widgets/share_list_card.dart';
+
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,10 +48,21 @@ CricketMatch game(String id, DateTime at, List<int> a, List<int> b) {
   return m;
 }
 
+/// A valid PDF document.
+void expectPdf(Uint8List bytes) {
+  expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
+  expect(latin1.decode(bytes.sublist(bytes.length - 6)).trim(), '%%EOF');
+}
+
+/// Page objects in a PDF.
+int pages(Uint8List bytes) =>
+    RegExp(r'/Type\s*/Page[^s]').allMatches(latin1.decode(bytes)).length;
+
 const six = [6, 6, 6, 6, 6, 6];
 const dots = [0, 0, 0, 0, 0, 0];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('impact points', () {
     test('batting, bowling and fielding parts add up', () {
       final m = game('m', DateTime(2026, 11, 28), dots, dots);
@@ -167,22 +186,12 @@ void main() {
     expect(find.byType(ListTile), findsWidgets);
   });
 
-  test('day text summary', () {
+  test('day PDF', () async {
     final day = groupByDay([
       game('m2', DateTime(2026, 11, 28, 15), six, dots),
       game('m1', DateTime(2026, 11, 28, 10), dots, dots),
     ]).single;
-    final t = dayText(day);
-    expect(t, startsWith('🏏 Match day · Sat, 28 Nov 2026'));
-    expect(t, contains('2 matches · 36 runs'));
-    expect(t, contains('Player of the day: a0'));
-    expect(t, contains('Most runs: a0 36 (12)'));
-    // Results oldest first.
-    expect(
-      t.indexOf('Match tied'),
-      lessThan(t.indexOf('Lions won')),
-      reason: 'the 10:00 tie before the 15:00 win',
-    );
+    expectPdf(await dayPdf(day));
   });
 
   testWidgets('a day can be shared as an image card', (tester) async {
@@ -205,7 +214,7 @@ void main() {
     expect(find.text('Sat, 28 Nov 2026'), findsWidgets);
     expect(find.text('+ 2 more'), findsOneWidget, reason: '6 of 8 listed');
     expect(find.text('Share image'), findsOneWidget);
-    expect(find.text('Share as text'), findsOneWidget);
+    expect(find.text('Share as PDF'), findsOneWidget);
     expect(tester.takeException(), isNull, reason: 'no overflow');
   });
 
@@ -276,11 +285,108 @@ void main() {
     });
   });
 
-  test('stats share text', () {
-    final t = shareListText('Batting · Runs', const [
-      ShareRow('Ann', '120', detail: '4 mat'),
-      ShareRow('Bob', '80'),
-    ]);
-    expect(t, '🏏 Batting · Runs\n\n1. Ann — 120 (4 mat)\n2. Bob — 80');
+  test('stats PDF runs to more pages for long tables', () async {
+    final short = await listPdf(
+      title: 'Batting · Runs',
+      rows: const [
+        ShareRow('Ann', '120', detail: '4 mat'),
+        ShareRow('Bob', '80'),
+      ],
+    );
+    expectPdf(short);
+    final long = await listPdf(
+      title: 'Batting · Runs',
+      rows: [for (var i = 0; i < 120; i++) ShareRow('P$i', '${200 - i}')],
+    );
+    expectPdf(long);
+    expect(pages(long), greaterThan(pages(short)));
+  });
+
+  group('player profile share', () {
+    final history = [
+      game('m2', DateTime(2026, 11, 2), six, dots),
+      game('m1', DateTime(2026, 11, 1), six, dots),
+    ];
+    final ann = Player(id: 'a0', name: 'Ann');
+
+    test('counts awards and results', () {
+      final p = PlayerProfile.of(ann, history);
+      expect(p.potm, 2);
+      expect((p.results!.won, p.results!.lost), (2, 0));
+      expect(p.form, ['36*', '36*']);
+      expect(p.lines.length, 2);
+      expect(p.potmMatchIds, {'m1', 'm2'});
+    });
+
+    test('player PDF', () async {
+      expectPdf(await playerPdf(PlayerProfile.of(ann, history)));
+    });
+
+    test('scorecard PDF', () async {
+      expectPdf(await scorecardPdf(history.first));
+    });
+
+    testWidgets('the profile has a share button', (tester) async {
+      phoneSize(tester);
+      final s = await seededState();
+      s.history
+        ..clear()
+        ..addAll(history);
+      await tester.pumpWidget(wrap(s, PlayerDetailScreen(player: ann)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Share player'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share player'), findsOneWidget);
+      expect(find.byType(PlayerCard), findsOneWidget);
+      expect(find.text('PLAYER PROFILE'), findsOneWidget);
+      expect(find.text('2× player of the match'), findsOneWidget);
+      expect(find.text('Share image'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+    });
+  });
+
+  group('overall stats share', () {
+    List<CricketMatch> history() => [
+      game('m3', DateTime(2026, 11, 3), dots, six), // Tigers
+      game('m2', DateTime(2026, 11, 2), six, dots), // Lions
+      game('m1', DateTime(2026, 11, 1), six, dots), // Lions
+    ];
+
+    test('totals, span and player of the match leaders', () async {
+      final o = OverallStats(const [], history(), (id) => id.toUpperCase());
+      expect(o.matches, 3);
+      expect(o.runs, 78, reason: 'Tigers chased 1 with a first-ball six');
+      expect(o.sixes, 13);
+      expect(o.subtitle, '3 matches · Sun, 1 Nov 2026 – Tue, 3 Nov 2026');
+      expect(o.potmLeaders.first, ('A0', 2));
+      expect(o.teams.first.name, 'Lions');
+      expectPdf(await overallPdf(o));
+    });
+
+    testWidgets('the stats app bar shares everything', (tester) async {
+      phoneSize(tester);
+      final s = await seededState();
+      s.history
+        ..clear()
+        ..addAll(history());
+      await tester.pumpWidget(wrap(s, const StatsScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Share overall stats'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share overall stats'), findsOneWidget);
+      expect(find.byType(OverallCard), findsOneWidget);
+      expect(find.text('OVERALL STATS'), findsOneWidget);
+      expect(find.text('Share as PDF'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+    });
+
+    testWidgets('no overall share before any match is saved', (tester) async {
+      phoneSize(tester);
+      final s = await seededState();
+      s.history.clear();
+      await tester.pumpWidget(wrap(s, const StatsScreen()));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Share overall stats'), findsNothing);
+    });
   });
 }

@@ -170,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ScorecardCard), findsOneWidget);
     expect(find.text('Share image'), findsOneWidget);
-    expect(find.text('Share as text'), findsOneWidget);
+    expect(find.text('Share as PDF'), findsOneWidget);
     expect(find.text('LIVE SCORE'), findsOneWidget);
   });
 

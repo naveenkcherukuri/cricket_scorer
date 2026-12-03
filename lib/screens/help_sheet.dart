@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme.dart';
 import '../ui/kit.dart';
+import 'whats_new_sheet.dart';
 
 /// Topics in the help sheet; [showHelpSheet] can open one straight away.
 enum HelpTopic {
@@ -122,6 +124,20 @@ class _HelpSheet extends StatelessWidget {
           const SectionHeader(
             'Help & tips',
             padding: EdgeInsets.fromLTRB(2, 0, 2, 8),
+          ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              leading: const Icon(
+                Icons.new_releases_outlined,
+                color: Palette.gold,
+              ),
+              title: Text("What's new", style: text.titleMedium),
+              subtitle: const Text('See what changed in each version'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showWhatsNewSheet(context),
+            ),
           ),
           for (final t in _topics)
             Card(

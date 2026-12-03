@@ -222,34 +222,3 @@ String dayLabel(DateTime day, {DateTime? now}) {
 /// "Sat, 28 Nov 2026".
 String fullDate(DateTime day) =>
     '${_weekdays[day.weekday - 1]}, ${day.day} ${_months[day.month - 1]} ${day.year}';
-
-/// A plain-text day summary that reads well in a chat message.
-String dayText(DaySummary d) {
-  final n = d.matches.length;
-  final out = StringBuffer()
-    ..writeln('🏏 Match day · ${fullDate(d.day)}')
-    ..writeln(
-      '$n match${n == 1 ? '' : 'es'} · ${d.runs} runs · ${d.wickets} wkts · '
-      '${d.fours} fours · ${d.sixes} sixes',
-    );
-  if (d.playerOfTheDay case final p?) {
-    out.writeln('⭐ Player of the day: ${p.name} (${p.summary})');
-  }
-  if (d.topScorer case final p?) {
-    out.writeln('Most runs: ${p.name} ${p.runs} (${p.balls})');
-  }
-  if (d.topWicketTaker case final p?) {
-    out.writeln('Most wickets: ${p.name} ${p.wickets}/${p.runsConceded}');
-  }
-  out
-    ..writeln()
-    ..writeln('Results');
-  // Oldest first reads as the day unfolded.
-  for (final m in d.matches.reversed) {
-    out.writeln(
-      '• ${m.teamName(m.teamAId)} vs ${m.teamName(m.teamBId)}: '
-      '${m.result ?? 'Unfinished'}',
-    );
-  }
-  return out.toString().trimRight();
-}

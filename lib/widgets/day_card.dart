@@ -1,100 +1,25 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../services/awards.dart';
+import '../services/pdf_export.dart';
 import '../theme.dart';
 import '../ui/arena.dart';
 import '../ui/kit.dart';
 import 'scorecard_card.dart';
 
-/// Preview of a day's summary image with "Share image" and "Share as text".
-Future<void> showShareDaySheet(BuildContext context, DaySummary day) =>
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => _ShareDaySheet(day: day),
-    );
-
-class _ShareDaySheet extends StatefulWidget {
-  final DaySummary day;
-  const _ShareDaySheet({required this.day});
-
-  @override
-  State<_ShareDaySheet> createState() => _ShareDaySheetState();
-}
-
-class _ShareDaySheetState extends State<_ShareDaySheet> {
-  final _card = GlobalKey();
-  bool _busy = false;
-
-  String get _subject => 'Match day · ${fullDate(widget.day.day)}';
-
-  Future<void> _shareImage() async {
-    setState(() => _busy = true);
-    final d = widget.day.day;
-    await shareCardImage(
-      context,
-      _card,
-      name:
-          'matchday_${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.png',
-      subject: _subject,
-      text: _subject,
-    );
-    if (mounted) setState(() => _busy = false);
-  }
-
-  Future<void> _shareText() => SharePlus.instance.share(
-    ShareParams(text: dayText(widget.day), subject: _subject),
+/// Preview of a day's summary image with "Share image" and "Share as PDF".
+Future<void> showShareDaySheet(BuildContext context, DaySummary day) {
+  final d = day.day;
+  final subject = 'Match day · ${fullDate(d)}';
+  return showShareCardSheet(
+    context,
+    heading: 'Share match day',
+    card: DayCard(day: day),
+    fileName:
+        'matchday_${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}',
+    subject: subject,
+    pdf: () => dayPdf(day),
   );
-
-  @override
-  Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final maxH = MediaQuery.sizeOf(context).height * 0.6;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionHeader(
-            'Share match day',
-            padding: EdgeInsets.only(bottom: 12),
-          ),
-          // The whole card, scaled to fit; captured at full size.
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxH),
-            child: FittedBox(
-              child: RepaintBoundary(
-                key: _card,
-                child: DayCard(day: widget.day),
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
-            onPressed: _busy ? null : _shareImage,
-            icon: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.image_outlined),
-            label: const Text('Share image'),
-          ),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _shareText,
-            icon: const Icon(Icons.notes),
-            label: const Text('Share as text'),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// A match day as a red/black/gold card, 360 logical pixels wide, in the
